@@ -83,7 +83,8 @@ def ensure_members(cluster, stack, template, rebuild=False):
             continue
         copy = cluster.c.disk.copy(boot, name='%s-boot' % name, wait=True)
         out[member.role] = cluster.unwrap(cluster.c.machine.create(
-            virtax.FromOci(disk=copy.id), name=name, cpus=1, memory=2 * virtax.GiB,
+            virtax.FromOci(disk=copy.id), name=name, cpus=1,
+            memory=int(stack.spec['stack'].get('member_memory', 1024)) * virtax.MiB,
             args=['/opt/stackpoint/boot.sh'],
             devices=[virtax.NetDevice(name='eth0', network=net.id, names=tuple(member.names))],
             labels={'stackpoint.member': stack.name, 'stackpoint.role': member.role},

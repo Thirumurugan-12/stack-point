@@ -113,6 +113,14 @@ Four tests, all against the real cluster, nothing mocked:
 - `memory` — the fork's app carries the barrier's count in memory, so it is a
   copy and not a restart.
 
+## The recording
+
+`demo/stack-point-demo.mp4` is 37 seconds of the real thing: the stack, a
+capture, the fork, five writes that land only in the fork, then the control
+losing eight acknowledged rows. `demo/demo.cast` is the terminal session it was
+made from (`asciinema play demo/demo.cast`), and `tools/render_cast.py` is what
+draws it, so no frame in the video is invented.
+
 ## Layout
 
 ```
@@ -124,6 +132,10 @@ tests/                the guarantee, checked against the cluster
 tools/probe1.py       what one capture costs
 tools/probe2.py       how far apart three freezes really are
 tools/load.py         a steady write stream
+tools/probe3.py       how far apart three freezes really are
+tools/cleanup.py      put the cluster back to just the stack
+tools/render_cast.py  draw a recorded session as an mp4
+demo/                 the recorded demo and the script that produced it
 CONSISTENCY.md        what is guaranteed, what is not, and the numbers
 ```
 

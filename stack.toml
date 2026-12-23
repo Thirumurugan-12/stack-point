@@ -14,6 +14,8 @@ template_point = "sp-template"
 app_port = 8080
 # the address the cluster's public ports are reached by from outside
 public_host = "34.180.37.205"
+# what each member gets, in MiB; small on purpose, so a fork fits beside the stack
+member_memory = 1024
 
 [[member]]
 role = "app"

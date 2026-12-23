@@ -48,7 +48,7 @@ def cmd_capture(args):
     stack = Stack(cluster, SPEC)
     order = args.order.split(',') if args.order else None
     rec = snapshots.capture(cluster, stack, name=args.name, fenced=not args.no_fence,
-                            order=order, note=args.note or '')
+                            order=order, note=args.note or '', step=args.step)
     _json(rec)
 
 
@@ -91,6 +91,39 @@ def cmd_fork(args):
         out['stats'] = last
         out['ready_ms'] = round((time.time() - (time.time() - args.timeout)) * 1000, 1)
     _json(out)
+
+
+def cmd_check(args):
+    """Read a fork's three counters from its own members, not through its app."""
+    cluster = Cluster()
+    stack = Stack(cluster, SPEC)
+    name = args.target
+    ports = [p for p in cluster.c.port.list() if p.name == 'stackpoint-app-%s' % name]
+    if not ports:
+        raise SystemExit('no fork called %s' % name)
+    url = stack.url_for(ports[0])
+    acked = stack.http('GET', '/health', url=url).get('acked')
+    prefix = 'spf-%s-' % name
+    pg = cluster.machine_list(prefix + 'pg')
+    redis = cluster.machine_list(prefix + 'redis')
+    out, _ = cluster.run(pg, ['sh', '-c', 'PATH=$(ls -d /usr/lib/postgresql/*/bin):$PATH psql '
+                                      '-h /var/run/postgresql -U postgres -d stackpoint -tAc '
+                                      '"select count(*) from units"'])
+    pg_count = int(out.strip() or -1)
+    out, _ = cluster.run(redis, ['redis-cli', 'get', 'units'])
+    redis_count = int(out.strip() or 0)
+    ok = acked == pg_count == redis_count
+    print('fork %s at %s' % (name, url))
+    print('  app says acknowledged : %s' % acked)
+    print('  Postgres rows         : %s' % pg_count)
+    print('  Redis counter         : %s' % redis_count)
+    print('  consistent            : %s' % ('yes' if ok else 'NO, %d rows the app '
+                                            'acknowledged are missing from its database'
+                                            % (acked - pg_count)))
+    if args.json:
+        _json({'fork': name, 'url': url, 'acked': acked, 'pg_count': pg_count,
+               'redis_count': redis_count, 'consistent': ok})
+    return 0 if ok else 1
 
 
 def cmd_rm(args):
@@ -148,6 +181,9 @@ def main(argv=None):
     s.add_argument('--note', default='')
     s.add_argument('--no-fence', action='store_true', help='capture without stopping the stack first')
     s.add_argument('--order', help='comma-separated roles, overrides stack.toml')
+    s.add_argument('--step', action='store_true',
+                   help='wait for each point before capturing the next, as the virtax '
+                        'fork recipe does; with --no-fence this is the control')
     s.set_defaults(fn=cmd_capture)
 
     s = sub.add_parser('list', help='snapshots')
@@ -160,6 +196,11 @@ def main(argv=None):
     s.add_argument('--no-wait', action='store_true')
     s.add_argument('--timeout', type=int, default=90)
     s.set_defaults(fn=cmd_fork)
+
+    s = sub.add_parser('check', help="read a fork's counters from its own members")
+    s.add_argument('target')
+    s.add_argument('--json', action='store_true')
+    s.set_defaults(fn=cmd_check)
 
     s = sub.add_parser('forks', help='forks that exist')
     s.add_argument('--json', action='store_true')
