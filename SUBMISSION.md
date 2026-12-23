@@ -19,9 +19,9 @@ the commit in Postgres, the counter in Redis, the answer to the client. At the
 ~57 units a second this demo runs at, a unit lands inside that window in most
 captures, nothing in the platform knows where the boundary falls, and a torn fork
 is silent. The window is not bounded either: the docs' own fork recipe waits for
-each point to be ready before starting the next machine, which leaves a 549 ms
+each point to be ready before starting the next machine, which leaves a 360–550 ms
 window between the first and the last capture. The control test does that, and in
-one run it lost 7 acknowledged rows.
+one run it lost 7 to 10 acknowledged rows.
 
 So Stack Point does not try to make the window smaller. It removes it.
 
@@ -43,7 +43,7 @@ rehearsed: `demo/stack-point-demo.mp4`.
 
 The same capture with the fence off, done the way the virtax docs say to fork a
 machine and in the worst order, produces a fork whose app has acknowledged rows
-its own database does not have: 7 rows in one run, with the three counters
+its own database does not have: 7 to 10 rows in a run, with the three counters
 disagreeing. The test prints the number and fails if it is zero. That is the bug this exists to prevent, shown
 failing, not asserted.
 

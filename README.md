@@ -36,8 +36,8 @@ commit in Postgres, then the counter in Redis, then the answer to the client).
 Nothing in the platform knows where the boundary falls, and a fork that is torn
 is silent about it. The window is not bounded either: the docs' own fork recipe
 waits for each point to be ready before starting the next machine, which puts a
-**549 ms** window between the first and last capture. The control test does that
-and loses **7 rows** in a single run.
+**360–550 ms** window between the first and last capture. The control test does that
+and loses **7–10 rows** in a single run.
 
 ## How it works
 
@@ -151,8 +151,8 @@ worker. Every number is in `results/tests.json` with the run that produced it.
 | Capture of all three members, until ready | 350–520 ms |
 | Fence held, end to end | 540–770 ms |
 | Fork: three machines up and answering | 480–550 ms |
-| Naive capture window, the documented way | 549 ms |
-| Rows the naive capture lost, one run | 7 |
+| Naive capture window, the documented way | 360–550 ms |
+| Rows the naive capture lost, one run | 7–10 |
 
 The fence is the only part the stack feels, and it is short. The capture after it
 can take longer without costing anything, because the stack is not moving.

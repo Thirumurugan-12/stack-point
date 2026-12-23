@@ -1,5 +1,5 @@
 {
- "when": "2026-12-23T20:38:12Z",
+ "when": "2026-12-23T20:56:44Z",
  "cluster": "virtax-hackathon, 1 node, n2-standard-4, asia-south1-a",
  "results": [
   {
@@ -7,29 +7,29 @@
    "ok": true,
    "detail": {
     "load": {
-     "sent": 668,
-     "errors": 41,
+     "sent": 778,
+     "errors": 28,
      "seconds": 12.01,
-     "per_second": 55.6
+     "per_second": 64.8
     },
     "barrier": {
-     "acked": 4943,
-     "pg_count": 4943,
-     "redis_count": 4943,
-     "fence_ms": 247.5,
-     "fence_held_ms": 767.7,
-     "capture_ms": 520.2,
-     "capture_calls_ms": 19.6,
-     "capture_window_ms": 503.0
+     "acked": 5813,
+     "pg_count": 5813,
+     "redis_count": 5813,
+     "fence_ms": 172.7,
+     "fence_held_ms": 478.3,
+     "capture_ms": 305.5,
+     "capture_calls_ms": 14.5,
+     "capture_window_ms": 298.1
     },
     "fork": {
-     "acked": 4943,
-     "pg_count": 4943,
-     "redis_count": 4943,
+     "acked": 5813,
+     "pg_count": 5813,
+     "redis_count": 5813,
      "consistent": true
     },
-    "fork_up_ms": 721.2,
-    "url": "http://34.180.37.205:32223"
+    "fork_up_ms": 480.1,
+    "url": "http://34.180.37.205:30214"
    }
   },
   {
@@ -37,21 +37,21 @@
    "ok": true,
    "detail": {
     "load": {
-     "sent": 690,
+     "sent": 804,
      "errors": 0,
      "seconds": 12.01,
-     "per_second": 57.4
+     "per_second": 66.9
     },
-    "capture_calls_ms": 357.1,
-    "capture_window_ms": 549.4,
+    "capture_calls_ms": 237.2,
+    "capture_window_ms": 361.8,
     "fork": {
-     "acked": 5635,
-     "pg_count": 5628,
-     "redis_count": 5632,
+     "acked": 6613,
+     "pg_count": 6604,
+     "redis_count": 6609,
      "consistent": false
     },
-    "rows_lost": 7,
-    "url": "http://34.180.37.205:30712",
+    "rows_lost": 9,
+    "url": "http://34.180.37.205:32602",
     "note": "the naive fork also cannot answer /stats: it inherited sockets to the original stack, which is the other half of the same bug"
    }
   },
@@ -67,17 +67,17 @@
      0,
      0
     ],
-    "fork_url": "http://34.180.37.205:30736"
+    "fork_url": "http://34.180.37.205:31966"
    }
   },
   {
    "test": "the fork carries the app memory at the barrier",
    "ok": true,
    "detail": {
-    "barrier_acked": 6123,
-    "fork_acked": 6123,
-    "fork_pg": 6123,
-    "fork_redis": 6123
+    "barrier_acked": 7192,
+    "fork_acked": 7192,
+    "fork_pg": 7192,
+    "fork_redis": 7192
    }
   }
  ]

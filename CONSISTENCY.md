@@ -45,7 +45,7 @@ consistent set:
   cluster. A machine with more memory to freeze, or a worker under load, takes
   longer, and the docs' own recipe (capture, wait for the point to be ready,
   copy the disks, then the next machine) puts a full capture between members.
-  The control test does exactly that and leaves a **549 ms** window.
+  The control test does exactly that and leaves a **360–550 ms** window.
 
 So the fence is not there because 16 ms is a long time. It is there because the
 platform cannot tell you where the boundary falls, and because a fork that is
@@ -164,8 +164,8 @@ host. These are the numbers from the run recorded in `results/tests.json`:
 | Capture of all three members, until ready | 350–520 ms | tests |
 | Fence held, end to end | 540–770 ms | tests |
 | Fork: three machines up and answering | 480–550 ms | tests |
-| Naive capture window, the documented way | 549 ms | `test_naive_loses_rows` |
-| Rows the naive capture lost, one run | 7 | `test_naive_loses_rows` |
+| Naive capture window, the documented way | 360–550 ms | `test_naive_loses_rows` |
+| Rows the naive capture lost, one run | 7–10 | `test_naive_loses_rows` |
 
 The fence is the only part the running stack feels, and it is a few hundred
 milliseconds. The capture after it can take as long as it likes without costing
