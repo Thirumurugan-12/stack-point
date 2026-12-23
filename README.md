@@ -1,0 +1,155 @@
+# Stack Point
+
+**One command takes a consistent point of a whole running stack and forks it into
+an isolated copy in seconds.** Three machines, one app, Postgres and Redis on
+three separate virtax VMs, captured as one, forked as one.
+
+```console
+$ sp capture --name before-migration
+captured before-migration: 269 units acknowledged, 269 rows, 269 counted,
+capture 379 ms, fence held 558 ms
+
+$ sp fork before-migration --name try-the-migration
+fork try-the-migration is up at http://34.180.37.205:31417 in 549 ms
+```
+
+The fork is a real copy: the app resumes with the memory it had, Postgres and
+Redis resume mid-flight, and the three of them find each other on a network of
+their own. Nothing restarts, nothing replays, and the stack it came from does not
+notice.
+
+## The problem it solves
+
+virtax can take a point of **one** machine: memory, devices and disks frozen at
+the same instant. It cannot take a point of several machines together, and the
+difference matters more than it sounds.
+
+Measured on the cluster this runs on, with a heartbeat each machine writes every
+10 ms and read back out of a fork of its point:
+
+| How three machines were captured | Spread between their freeze instants |
+| --- | --- |
+| one after another | 933 ms |
+| all three at once, three threads | 949 ms |
+| paused first, then captured | 844 ms |
+
+Parallel calls do not help: the worker freezes machines one at a time, about
+400 ms each. **A set of points is not an instant.** Capture a stack that way and
+you get a fork whose cache has counted rows its database has never heard of, or
+whose app has acknowledged rows the database has lost. The negative control in
+`tests/test_guarantee.py` does exactly that and measures the rows that go
+missing.
+
+## How it works
+
+Stack Point does not try to freeze the stack into one instant. It makes the stack
+**quiescent** and captures that:
+
+1. **Fence.** The app stops admitting work, drains what is in flight, and closes
+   its connections. Postgres is checked from outside the app for open
+   transactions. The three counters must agree, or the capture is refused.
+2. **Capture.** Each member is captured in a fixed order: the app, then Redis,
+   then Postgres. With the fence holding, the order does not change the result;
+   it bounds the damage if the fence is ever wrong, so a fork can only be behind
+   its source of truth, never ahead of it.
+3. **Release.** The app takes work again. The whole thing holds the stack for
+   well under a second.
+4. **Fork.** Each point becomes a disk copy and a machine on a new network, with
+   the members' names (pg, redis, app) resolving inside it. The fork's app
+   reconnects to the fork's Postgres and Redis, not to yours.
+
+What that buys is a guarantee in the workload instead of in the clock: every
+unit of work the app had acknowledged when the fence closed is in the fork
+exactly once, no unit is half-applied, and the fork is isolated. What it does
+not buy is in `CONSISTENCY.md`, which is worth reading before believing any of
+this: no single instant, no undoing of effects that already left the stack, and
+nothing for writers that do not take part in the fence.
+
+## Try it
+
+The cluster is a single virtax node on one GCP VM. `vx` and the Python SDK talk
+to it over its control API; `sp` is this repo's CLI.
+
+```console
+$ pip install virtax
+$ export VIRTAX_API=10.160.0.4            # the cluster's control API
+$ export VIRTAX_API_KEY=$(cat ~/virtax-cluster/.virtax-state/api-key)
+
+$ ./sp up                                  # build the stack (first time: a few minutes)
+$ ./sp status                              # what it is doing, and the live counters
+$ ./sp capture --name before-migration     # fence, capture, release
+$ ./sp list                                # every snapshot, with its numbers
+$ ./sp fork before-migration --name try    # fork it, print the URL
+$ curl http://34.180.37.205:31417/stats    # the fork's own counters
+$ ./sp rm try                              # and remove it
+```
+
+`./sp up` builds everything from one template machine: Postgres, Redis and the
+demo app installed once, captured into a template point, then the three members
+made from copies of that disk. It takes a couple of minutes the first time and
+seconds after that.
+
+## The demo workload
+
+`workload/app.py` is deliberately boring. One unit of work is: insert a row into
+Postgres and commit, increment a counter in Redis, then answer `200`. So at rest
+`acked == rows == counter`, and that equality is the invariant a capture has to
+preserve. `POST /work` does one unit, `GET /stats` reports the three numbers,
+`POST /fence` and `POST /unfence` are the hooks Stack Point uses.
+
+## The tests
+
+```console
+$ python3 tests/test_guarantee.py
+```
+
+Four tests, all against the real cluster, nothing mocked:
+
+- `fenced` — a fenced capture forks into a stack that agrees with itself and with
+  the barrier.
+- `naive` — the control: capture without the fence, source of truth first, and
+  count the rows the fork loses.
+- `isolation` — writing to the fork does not touch the original, and the fork's
+  numbers move by exactly the writes made.
+- `memory` — the fork's app carries the barrier's count in memory, so it is a
+  copy and not a restart.
+
+## Layout
+
+```
+sp                    the CLI
+stackpoint/           the product: cluster, stack, fence, capture, fork, build
+workload/             the demo app and the in-machine setup it needs
+stack.toml            what the stack is made of, and the capture order
+tests/                the guarantee, checked against the cluster
+tools/probe1.py       what one capture costs
+tools/probe2.py       how far apart three freezes really are
+tools/load.py         a steady write stream
+CONSISTENCY.md        what is guaranteed, what is not, and the numbers
+```
+
+## Numbers from this cluster
+
+One GCP VM, `n2-standard-4`, four vCPUs, 15 GiB, nested virtualisation, one
+worker. Every number is in `results/tests.json` with the run that produced it.
+
+| What | Value |
+| --- | --- |
+| One capture: API call, then ready | 239 ms, +235 ms |
+| Three captures: spread of the API calls | 14 ms |
+| Three captures: spread of the actual freezes | 949 ms |
+| Fence: drain and checks | 140–180 ms |
+| Capture of all three members, until ready | 330–380 ms |
+| Fence held, end to end | 350 ms – 3.5 s, depending on how long the points take to land |
+| Fork: three machines up and answering | 480–550 ms |
+| Rows lost by the naive capture | measured per run; see the test output |
+
+The fence is the only part the stack feels, and it is short. The capture after it
+can take longer without costing anything, because the stack is not moving.
+
+## Status
+
+Working and measured: `up`, `status`, `capture`, `list`, `fork`, `rm`, the fence,
+and the four tests. Not built: a queue for work that arrives during the fence
+(it is refused and counted), automatic re-fencing on a failed capture, and any
+handling of external side effects.

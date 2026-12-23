@@ -1,0 +1,34 @@
+# Stack Point: what the stack is made of.
+#
+# capture_order is the order the members are captured in. The consumer goes
+# first, derived state next, the source of truth last, so that if a fence ever
+# leaks the fork can only be behind the source of truth, never ahead of it.
+# With the fence holding, the order does not change the result; it bounds how
+# bad the failure is when the fence is wrong.
+
+[stack]
+name = "demo"
+network = "stacknet"
+network_range = "10.80.0.0/16"
+template_point = "sp-template"
+app_port = 8080
+# the address the cluster's public ports are reached by from outside
+public_host = "34.180.37.205"
+
+[[member]]
+role = "app"
+machine = "sp-app"
+names = ["app"]
+capture_order = 1
+
+[[member]]
+role = "redis"
+machine = "sp-redis"
+names = ["redis"]
+capture_order = 2
+
+[[member]]
+role = "pg"
+machine = "sp-pg"
+names = ["pg"]
+capture_order = 3
