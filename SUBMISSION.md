@@ -10,45 +10,38 @@ different moments. The copy disagrees with itself, and the disagreement is
 silent until someone trusts it.
 
 We measured how far apart three machines really are on this cluster: a heartbeat
-each machine writes every 10 ms, read back out of a fork of its point.
+each machine writes every 10 ms, each machine's clock measured against the host,
+three captures back to back, each point forked to read the last beat it carries.
+**15.6 ms apart.**
 
-| How three machines were captured | Spread between their freeze instants |
-| --- | --- |
-| one after another | 933 ms |
-| all three at once, three threads | 949 ms |
-| paused first, then captured | 844 ms |
+Small, and still not a consistent set. A unit of work here spans two machines:
+the commit in Postgres, the counter in Redis, the answer to the client. At the
+~57 units a second this demo runs at, a unit lands inside that window in most
+captures, nothing in the platform knows where the boundary falls, and a torn fork
+is silent. The window is not bounded either: the docs' own fork recipe waits for
+each point to be ready before starting the next machine, which leaves a 549 ms
+window between the first and the last capture. The control test does that, and in
+one run it lost 7 acknowledged rows.
 
-Parallel calls do not help: the worker freezes machines one at a time, about
-400 ms each. There is no instant to be had. So Stack Point stops looking for one.
-
-**Stack Point makes the stack quiescent, captures that, and forks it.** A fence
-stops the app admitting work, drains what is in flight, closes its connections,
-and checks Postgres from outside the app for open transactions. The three
-counters must agree or the capture is refused. Then the members are captured in a
-fixed order, the fence is released, and the whole set becomes a fork: one disk
-copy and one machine per member, on a network of their own, resuming from memory.
-
-The guarantee is a boundary in the workload instead of a moment in the clock:
-every unit of work the app had acknowledged when the fence closed is in the fork
-exactly once, no unit is half-applied, and the fork cannot reach the stack it
-came from.
+So Stack Point does not try to make the window smaller. It removes it.
 
 ### What it looks like
 
 ```
 $ sp capture --name before-migration
-269 units acknowledged, 269 rows in Postgres, 269 in Redis
-fence 140 ms, captured in 379 ms, fence held 558 ms
+4943 units acknowledged, 4943 rows in Postgres, 4943 in Redis
+fence 248 ms, captured in 520 ms, fence held 768 ms
 
 $ sp fork before-migration --name try-the-migration
-three machines up and answering in 549 ms at http://34.180.37.205:31417
+three machines up and answering in 511 ms at http://34.180.37.205:31296
 ```
 
 ### The control that makes it mean something
 
-The same capture with the fence off, in the worst order, produces a fork whose
-app has acknowledged rows its own database does not have. `sp` prints the number
-and the test fails if it is zero. That is the bug this exists to prevent, shown
+The same capture with the fence off, done the way the virtax docs say to fork a
+machine and in the worst order, produces a fork whose app has acknowledged rows
+its own database does not have: 7 rows in one run, with the three counters
+disagreeing. The test prints the number and fails if it is zero. That is the bug this exists to prevent, shown
 failing, not asserted.
 
 ### Why this is a virtax project and not a wrapper

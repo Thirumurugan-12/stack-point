@@ -21,7 +21,7 @@ def _label_values(record):
     return out
 
 
-def capture(cluster, stack, name=None, fenced=True, order=None, note=''):
+def capture(cluster, stack, name=None, fenced=True, order=None, note='', step=False):
     """Capture every member of the stack into one point set.
 
     fenced=True is Stack Point. fenced=False is the naive capture, kept so the
@@ -50,9 +50,15 @@ def capture(cluster, stack, name=None, fenced=True, order=None, note=''):
             p = cluster.c.machine.capture(stack.machine(role), name='%s-%s' % (snap_id, role))
             starts[role] = t0
             points[role] = p
-        for role, p in points.items():
-            cluster.c.point.ready(p)
-            ends[role] = time.time()
+            if step:
+                # what the virtax fork recipe says to do: wait for the point to be
+                # ready before going on to the next machine
+                cluster.c.point.ready(p)
+                ends[role] = time.time()
+        if not step:
+            for role, p in points.items():
+                cluster.c.point.ready(p)
+                ends[role] = time.time()
     finally:
         # the stack must never be left fenced, whatever happened above
         if fence is not None:
@@ -60,6 +66,7 @@ def capture(cluster, stack, name=None, fenced=True, order=None, note=''):
     capture_ms = round((time.time() - t_all) * 1000, 1)
 
     skew_ms = round((max(starts.values()) - min(starts.values())) * 1000, 1)
+    window_ms = round((max(ends.values()) - min(starts.values())) * 1000, 1)
     record = {
         'snapshot': snap_id, 'stack': stack.name, 'mode': 'fenced' if fenced else 'naive',
         'order': ','.join(order), 'consistent_at_fence': facts.get('consistent', None),
@@ -67,7 +74,7 @@ def capture(cluster, stack, name=None, fenced=True, order=None, note=''):
         'redis_count': facts.get('redis_count'), 'open_tx': facts.get('open_tx'),
         'drained_ms': facts.get('drained_ms'), 'fence_ms': facts.get('fence_ms'),
         'fence_held_ms': fence.held_ms if fence else None,
-        'capture_ms': capture_ms, 'capture_calls_ms': skew_ms, 'note': note,
+        'capture_ms': capture_ms, 'capture_calls_ms': skew_ms, 'capture_window_ms': window_ms, 'note': note,
     }
     labels = _label_values(record)
     for role, p in points.items():

@@ -15,20 +15,43 @@ group, batch or multi-machine operation in the CLI, the Python SDK or the docs,
 and nothing that pauses two machines at the same moment. Each `capture` pauses
 its own machine briefly and returns; the next one starts after that.
 
-So three machines captured one after another are three different instants.
-Measured on this cluster, with a heartbeat each machine writes every ~10 ms and
-read back out of a fork of its point:
+How far apart are three machines really? Measured properly (`tools/probe3.py`):
+each machine writes a heartbeat every ~10 ms, each machine's clock is measured
+against the host first, the three are captured back to back, and each point is
+forked to read the last beat it carries.
 
-| How the three were captured | Spread between the three machines' freeze instants |
+| | |
 | --- | --- |
-| one after another | 933 ms |
-| all three at once, three threads | 949 ms |
-| paused first, then captured | 844 ms |
+| clock offset of the three machines against the host | -9.3 ms, -5.7 ms, -20.2 ms |
+| freeze instants, on the host's clock | 0 ms, +10.9 ms, +15.6 ms |
+| **spread between the first and the last freeze** | **15.6 ms** |
 
-Asking in parallel does not help: the worker freezes machines one at a time at
-roughly 400 ms each. **A set of points is not an instant.** Any product that
-says "a consistent point of a whole stack" and means a physical instant is
-either lying or has a primitive this cluster does not have.
+An earlier version of this document claimed 949 ms, and it was wrong. That
+measurement compared the machines' own clocks without correcting for their
+offsets, and read the last heartbeat after the fork had already resumed and
+written a new one. The corrected number is the one above: **15.6 ms**, not a
+second.
+
+That is a good number, and it is still not zero, and it is still not a
+consistent set:
+
+- It is 15.6 ms of *machine* time, not of workload time. At the ~57 units a
+  second this demo runs at, a unit lands inside that window in most captures.
+- A unit of work spans two machines: the commit in Postgres, then the counter in
+  Redis, then the answer to the client. A 15.6 ms window cuts through the middle
+  of that sequence whenever a unit is in flight, and nothing in the platform
+  knows where the boundary is.
+- The window is not bounded. It was 16 ms for three idle 1 GiB machines on this
+  cluster. A machine with more memory to freeze, or a worker under load, takes
+  longer, and the docs' own recipe (capture, wait for the point to be ready,
+  copy the disks, then the next machine) puts a full capture between members.
+  The control test does exactly that and leaves a **549 ms** window.
+
+So the fence is not there because 16 ms is a long time. It is there because the
+platform cannot tell you where the boundary falls, and because a fork that is
+*torn* is silent. The fence turns an approximate boundary into an exact one that
+can be checked: the three counters must agree at the barrier, or the capture is
+refused.
 
 ## So: a fence, not a freeze
 
@@ -133,18 +156,17 @@ The cluster is one GCP VM, `n2-standard-4`, four vCPUs, 15 GiB, nested
 virtualisation, one worker, one control node and one ingress node on the same
 host. These are the numbers from the run recorded in `results/tests.json`:
 
-| What | Value |
-| --- | --- |
-| One capture, API call returns | 239 ms |
-| One capture, until the point is ready | +235 ms (474 ms end to end) |
-| Three captures, spread of the API calls | 14 ms |
-| Three captures, spread of the actual freezes | 949 ms |
-| Fence: drain and checks | 179 ms |
-| Capture of all three members, until ready | 379 ms |
-| Fence held, end to end | 558 ms |
-| Fork: three machines up and answering | 479 ms |
-| Rows lost by the naive capture | see `results/tests.json` |
+| What | Value | Where |
+| --- | --- | --- |
+| Spread of three back-to-back freezes | 15.6 ms | `tools/probe3.py` |
+| One capture call, from the cluster host | 6–12 ms | `tools/probe3.py` |
+| Fence: drain, close sockets, check Postgres | 140–250 ms | tests |
+| Capture of all three members, until ready | 350–520 ms | tests |
+| Fence held, end to end | 540–770 ms | tests |
+| Fork: three machines up and answering | 480–550 ms | tests |
+| Naive capture window, the documented way | 549 ms | `test_naive_loses_rows` |
+| Rows the naive capture lost, one run | 7 | `test_naive_loses_rows` |
 
-The point of the table: the freeze cannot be made to look like an instant
-(949 ms), and it does not need to be, because the fence closes in 179 ms and the
-whole capture takes 379 ms on top of it.
+The fence is the only part the running stack feels, and it is a few hundred
+milliseconds. The capture after it can take as long as it likes without costing
+anything, because the stack is not moving.

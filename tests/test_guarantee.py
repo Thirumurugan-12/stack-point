@@ -33,20 +33,25 @@ def check(name, ok, detail):
     return ok
 
 
-def with_load(seconds=20, pause=0.01):
-    """Run the write stream against the stack for a while."""
+def with_load(seconds=12, pause=0.01):
+    """Run the write stream against the stack, and make sure it is really writing."""
     cluster = Cluster()
     stack = Stack(cluster, SPEC)
-    url = stack.app_url()
-    p = subprocess.Popen([sys.executable, LOAD, url, str(seconds), str(pause)],
+    stack.http('POST', '/unfence')            # a stack left fenced would make the control a lie
+    before = stack.stats()
+    p = subprocess.Popen([sys.executable, LOAD, stack.app_url(), str(seconds), str(pause)],
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    time.sleep(3)
+    after = stack.stats()
+    if after['acked'] - before['acked'] < 5:
+        raise RuntimeError('the write stream is not writing: %s -> %s' % (before, after))
     return cluster, stack, p
 
 
 def stop_load(p):
+    """Wait for the stream to finish its own run, so its numbers are real."""
     try:
-        p.terminate()
-        out, err = p.communicate(timeout=20)
+        out, err = p.communicate(timeout=60)
     except Exception:
         p.kill()
         out = b''
@@ -96,15 +101,14 @@ def fork_and_read(cluster, stack, rec, name):
 
 def test_fenced():
     """A fenced capture forks into a stack that agrees with itself."""
-    cluster, stack, p = with_load(25)
-    time.sleep(4)
+    cluster, stack, p = with_load(12)
     rec = snapshots.capture(cluster, stack, name='t-fenced', note='test: fenced')
     load = stop_load(p)
     fork, stats = fork_and_read(cluster, stack, rec, 't-fenced')
     detail = {
         'load': load, 'barrier': {k: rec[k] for k in ('acked', 'pg_count', 'redis_count',
                                                      'fence_ms', 'fence_held_ms', 'capture_ms',
-                                                     'capture_calls_ms')},
+                                                     'capture_calls_ms', 'capture_window_ms')},
         'fork': {k: stats.get(k) for k in ('acked', 'pg_count', 'redis_count', 'consistent')},
         'fork_up_ms': fork['up_ms'], 'url': fork['url'],
     }
@@ -123,21 +127,23 @@ def test_naive_loses_rows():
     between the two captures is acknowledged in the fork's app and missing from
     the fork's database. That is the row the naive capture loses.
     """
-    cluster, stack, p = with_load(25)
-    time.sleep(4)
+    cluster, stack, p = with_load(12)
     rec = snapshots.capture(cluster, stack, name='t-naive', fenced=False,
-                            order=['pg', 'redis', 'app'], note='test: naive, wrong order')
+                            order=['pg', 'redis', 'app'], step=True,
+                            note='test: naive, the documented way, wrong order')
     load = stop_load(p)
     fork, stats = fork_and_read(cluster, stack, rec, 't-naive')
     numbers = fork_numbers(cluster, stack, fork)
     stats.update(numbers)
     lost = (numbers['acked'] or 0) - (numbers['pg_count'] or 0)
     detail = {'load': load, 'capture_calls_ms': rec['capture_calls_ms'],
+              'capture_window_ms': rec['capture_window_ms'],
               'fork': {k: stats.get(k) for k in ('acked', 'pg_count', 'redis_count', 'consistent')},
               'rows_lost': lost, 'url': fork['url'],
               'note': 'the naive fork also cannot answer /stats: it inherited sockets '
                       'to the original stack, which is the other half of the same bug'}
-    check('naive capture loses acknowledged rows', lost > 0 and numbers['consistent'] is False, detail)
+    ok = lost > 0 and numbers['consistent'] is False and (load.get('sent') or 0) > 0
+    check('naive capture loses acknowledged rows', ok, detail)
     return cluster, stack, rec, fork
 
 

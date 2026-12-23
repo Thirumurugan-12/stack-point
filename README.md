@@ -6,11 +6,11 @@ three separate virtax VMs, captured as one, forked as one.
 
 ```console
 $ sp capture --name before-migration
-captured before-migration: 269 units acknowledged, 269 rows, 269 counted,
-capture 379 ms, fence held 558 ms
+4943 units acknowledged, 4943 rows in Postgres, 4943 counted in Redis
+fence 248 ms, captured in 520 ms, fence held 768 ms
 
 $ sp fork before-migration --name try-the-migration
-fork try-the-migration is up at http://34.180.37.205:31417 in 549 ms
+fork try-the-migration is up at http://34.180.37.205:31296 in 511 ms
 ```
 
 The fork is a real copy: the app resumes with the memory it had, Postgres and
@@ -24,21 +24,20 @@ virtax can take a point of **one** machine: memory, devices and disks frozen at
 the same instant. It cannot take a point of several machines together, and the
 difference matters more than it sounds.
 
-Measured on the cluster this runs on, with a heartbeat each machine writes every
-10 ms and read back out of a fork of its point:
+Measured on the cluster this runs on (`tools/probe3.py`): each machine writes a
+heartbeat every ~10 ms, each machine's clock is measured against the host, the
+three are captured back to back, and each point is forked to read the last beat
+it carries. The three machines froze **15.6 ms apart**.
 
-| How three machines were captured | Spread between their freeze instants |
-| --- | --- |
-| one after another | 933 ms |
-| all three at once, three threads | 949 ms |
-| paused first, then captured | 844 ms |
-
-Parallel calls do not help: the worker freezes machines one at a time, about
-400 ms each. **A set of points is not an instant.** Capture a stack that way and
-you get a fork whose cache has counted rows its database has never heard of, or
-whose app has acknowledged rows the database has lost. The negative control in
-`tests/test_guarantee.py` does exactly that and measures the rows that go
-missing.
+That is small, and it is still not a consistent set. It is 15.6 ms of machine
+time, not of workload time: at the ~57 units a second this demo runs at, a unit
+lands inside the window in most captures, and a unit spans two machines (the
+commit in Postgres, then the counter in Redis, then the answer to the client).
+Nothing in the platform knows where the boundary falls, and a fork that is torn
+is silent about it. The window is not bounded either: the docs' own fork recipe
+waits for each point to be ready before starting the next machine, which puts a
+**549 ms** window between the first and last capture. The control test does that
+and loses **7 rows** in a single run.
 
 ## How it works
 
@@ -135,14 +134,13 @@ worker. Every number is in `results/tests.json` with the run that produced it.
 
 | What | Value |
 | --- | --- |
-| One capture: API call, then ready | 239 ms, +235 ms |
-| Three captures: spread of the API calls | 14 ms |
-| Three captures: spread of the actual freezes | 949 ms |
-| Fence: drain and checks | 140–180 ms |
-| Capture of all three members, until ready | 330–380 ms |
-| Fence held, end to end | 350 ms – 3.5 s, depending on how long the points take to land |
+| Spread of three back-to-back freezes | 15.6 ms |
+| Fence: drain, close sockets, check Postgres | 140–250 ms |
+| Capture of all three members, until ready | 350–520 ms |
+| Fence held, end to end | 540–770 ms |
 | Fork: three machines up and answering | 480–550 ms |
-| Rows lost by the naive capture | measured per run; see the test output |
+| Naive capture window, the documented way | 549 ms |
+| Rows the naive capture lost, one run | 7 |
 
 The fence is the only part the stack feels, and it is short. The capture after it
 can take longer without costing anything, because the stack is not moving.
