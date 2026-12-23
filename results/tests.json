@@ -1,0 +1,84 @@
+{
+ "when": "2026-12-23T20:38:12Z",
+ "cluster": "virtax-hackathon, 1 node, n2-standard-4, asia-south1-a",
+ "results": [
+  {
+   "test": "fenced capture forks consistent, at the barrier",
+   "ok": true,
+   "detail": {
+    "load": {
+     "sent": 668,
+     "errors": 41,
+     "seconds": 12.01,
+     "per_second": 55.6
+    },
+    "barrier": {
+     "acked": 4943,
+     "pg_count": 4943,
+     "redis_count": 4943,
+     "fence_ms": 247.5,
+     "fence_held_ms": 767.7,
+     "capture_ms": 520.2,
+     "capture_calls_ms": 19.6,
+     "capture_window_ms": 503.0
+    },
+    "fork": {
+     "acked": 4943,
+     "pg_count": 4943,
+     "redis_count": 4943,
+     "consistent": true
+    },
+    "fork_up_ms": 721.2,
+    "url": "http://34.180.37.205:32223"
+   }
+  },
+  {
+   "test": "naive capture loses acknowledged rows",
+   "ok": true,
+   "detail": {
+    "load": {
+     "sent": 690,
+     "errors": 0,
+     "seconds": 12.01,
+     "per_second": 57.4
+    },
+    "capture_calls_ms": 357.1,
+    "capture_window_ms": 549.4,
+    "fork": {
+     "acked": 5635,
+     "pg_count": 5628,
+     "redis_count": 5632,
+     "consistent": false
+    },
+    "rows_lost": 7,
+    "url": "http://34.180.37.205:30712",
+    "note": "the naive fork also cannot answer /stats: it inherited sockets to the original stack, which is the other half of the same bug"
+   }
+  },
+  {
+   "test": "the fork is isolated and writable",
+   "ok": true,
+   "detail": {
+    "fork_grew": [
+     10,
+     10
+    ],
+    "source_grew": [
+     0,
+     0
+    ],
+    "fork_url": "http://34.180.37.205:30736"
+   }
+  },
+  {
+   "test": "the fork carries the app memory at the barrier",
+   "ok": true,
+   "detail": {
+    "barrier_acked": 6123,
+    "fork_acked": 6123,
+    "fork_pg": 6123,
+    "fork_redis": 6123
+   }
+  }
+ ]
+}
