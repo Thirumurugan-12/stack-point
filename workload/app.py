@@ -35,7 +35,9 @@ rd = None
 
 def connect():
     global pg, rd
-    if pg is None:
+    # A connection the fence closed is still an object, so check that it is
+    # open rather than that it exists; otherwise every later call fails on it.
+    if pg is None or pg.closed:
         # autocommit, so that `with conn.transaction()` is a real BEGIN/COMMIT.
         # On a connection that is not autocommit psycopg opens a transaction of
         # its own and the block becomes a savepoint inside it, which leaves every

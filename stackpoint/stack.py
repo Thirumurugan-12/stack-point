@@ -67,8 +67,8 @@ class Stack:
         except urllib.error.HTTPError as e:
             return json.loads(e.read().decode())
 
-    def stats(self, url=None):
-        return self.http('GET', '/stats', url=url)
+    def stats(self, url=None, timeout=30):
+        return self.http('GET', '/stats', url=url, timeout=timeout)
 
     def pg_query(self, sql, db='stackpoint'):
         cmd = ['sh', '-c', 'PATH=$(ls -d /usr/lib/postgresql/*/bin):$PATH psql -h /var/run/postgresql '

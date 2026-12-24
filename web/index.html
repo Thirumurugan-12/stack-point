@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stack Point</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="title">
+    <h1>Stack Point</h1>
+    <p class="guarantee">Every unit of work the app had acknowledged when the fence closed is in
+    the fork exactly once, no unit is half-applied, and the fork cannot reach the stack it came from.
+    <a href="/CONSISTENCY.md" target="_blank">What is guaranteed, and what is not</a></p>
+  </div>
+  <div class="live"><span id="live-dot" class="dot"></span><span id="live-text">connecting</span></div>
+</header>
+
+<section class="row stackrow">
+  <div class="card members">
+    <h2>The stack, right now</h2>
+    <div id="members" class="members-list"></div>
+  </div>
+  <div class="card counters">
+    <h2>Counters</h2>
+    <div class="counter-grid">
+      <div class="counter"><div class="num" id="c-acked">-</div><div class="label">acknowledged by the app</div></div>
+      <div class="counter"><div class="num" id="c-pg">-</div><div class="label">rows in Postgres</div></div>
+      <div class="counter"><div class="num" id="c-redis">-</div><div class="label">counted in Redis</div></div>
+    </div>
+    <div class="counter-foot">
+      <span id="c-verdict" class="badge">-</span>
+      <span id="c-refused" class="muted"></span>
+    </div>
+  </div>
+  <div class="card load">
+    <h2>Write stream</h2>
+    <p class="muted" id="load-state">not running</p>
+    <div class="btns">
+      <button id="load-start">Start</button>
+      <button id="load-stop" class="ghost">Stop</button>
+    </div>
+    <p class="tiny">One unit of work: commit a row in Postgres, count it in Redis, answer the client.
+    The counters only agree when nothing is in flight.</p>
+  </div>
+</section>
+
+<section class="row actions">
+  <div class="card action">
+    <h2>Capture</h2>
+    <p class="muted">Fence the app, drain, check Postgres from outside, capture app then Redis then
+    Postgres, release.</p>
+    <button id="capture" class="primary">Capture the stack</button>
+  </div>
+  <div class="card action">
+    <h2>Control</h2>
+    <p class="muted">The same capture with no fence, Postgres first and the app last, waiting for
+    each point the way the virtax docs say to.</p>
+    <button id="control" class="warn">Capture without the fence</button>
+  </div>
+  <div class="card steps">
+    <h2>Steps</h2>
+    <ol id="steps"><li class="muted">nothing running</li></ol>
+  </div>
+</section>
+
+<section class="row">
+  <div class="card snapshots">
+    <h2>Points</h2>
+    <table id="snapshots"><thead><tr>
+      <th>snapshot</th><th>mode</th><th>order</th><th>acked</th><th>pg</th><th>redis</th>
+      <th>fence</th><th>window</th><th></th>
+    </tr></thead><tbody></tbody></table>
+  </div>
+</section>
+
+<section class="row">
+  <div class="card forks">
+    <h2>Forks</h2>
+    <div id="forks" class="fork-list"></div>
+  </div>
+</section>
+
+<script src="/app.js"></script>
+</body>
+</html>

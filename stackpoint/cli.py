@@ -17,6 +17,12 @@ def _json(o):
     print(json.dumps(o, indent=1, sort_keys=True))
 
 
+def _progress(text):
+    """A step, for whoever is watching: the dashboard reads these as they happen."""
+    sys.stderr.write('STEP %s\n' % text)
+    sys.stderr.flush()
+
+
 def cmd_up(args):
     cluster = Cluster()
     stack = Stack(cluster, SPEC)
@@ -48,7 +54,8 @@ def cmd_capture(args):
     stack = Stack(cluster, SPEC)
     order = args.order.split(',') if args.order else None
     rec = snapshots.capture(cluster, stack, name=args.name, fenced=not args.no_fence,
-                            order=order, note=args.note or '', step=args.step)
+                            order=order, note=args.note or '', step=args.step,
+                            progress=_progress if args.progress else None)
     _json(rec)
 
 
@@ -76,7 +83,8 @@ def cmd_list(args):
 def cmd_fork(args):
     cluster = Cluster()
     stack = Stack(cluster, SPEC)
-    out = snapshots.fork(cluster, stack, args.snapshot, name=args.name)
+    out = snapshots.fork(cluster, stack, args.snapshot, name=args.name,
+                         progress=_progress if args.progress else None)
     if not args.no_wait:
         deadline = time.time() + args.timeout
         last = None
@@ -113,6 +121,10 @@ def cmd_check(args):
     out, _ = cluster.run(redis, ['redis-cli', 'get', 'units'])
     redis_count = int(out.strip() or 0)
     ok = acked == pg_count == redis_count
+    if args.json:
+        _json({'fork': name, 'url': url, 'acked': acked, 'pg_count': pg_count,
+               'redis_count': redis_count, 'consistent': ok})
+        return 0 if ok else 1
     print('fork %s at %s' % (name, url))
     print('  app says acknowledged : %s' % acked)
     print('  Postgres rows         : %s' % pg_count)
@@ -120,9 +132,6 @@ def cmd_check(args):
     print('  consistent            : %s' % ('yes' if ok else 'NO, %d rows the app '
                                             'acknowledged are missing from its database'
                                             % (acked - pg_count)))
-    if args.json:
-        _json({'fork': name, 'url': url, 'acked': acked, 'pg_count': pg_count,
-               'redis_count': redis_count, 'consistent': ok})
     return 0 if ok else 1
 
 
@@ -149,6 +158,11 @@ def cmd_forks(args):
     else:
         for o in out:
             print('%-20s %s' % (o['fork'], o['url']))
+
+
+def cmd_serve(args):
+    from .web import serve
+    serve(port=args.port, host=args.host)
 
 
 def cmd_fence(args):
@@ -181,6 +195,7 @@ def main(argv=None):
     s.add_argument('--note', default='')
     s.add_argument('--no-fence', action='store_true', help='capture without stopping the stack first')
     s.add_argument('--order', help='comma-separated roles, overrides stack.toml')
+    s.add_argument('--progress', action='store_true', help='write the steps to stderr as they happen')
     s.add_argument('--step', action='store_true',
                    help='wait for each point before capturing the next, as the virtax '
                         'fork recipe does; with --no-fence this is the control')
@@ -192,6 +207,7 @@ def main(argv=None):
 
     s = sub.add_parser('fork', help='start a copy of a snapshot')
     s.add_argument('snapshot')
+    s.add_argument('--progress', action='store_true')
     s.add_argument('--name')
     s.add_argument('--no-wait', action='store_true')
     s.add_argument('--timeout', type=int, default=90)
@@ -210,6 +226,11 @@ def main(argv=None):
     s.add_argument('target')
     s.add_argument('--snapshot', action='store_true')
     s.set_defaults(fn=cmd_rm)
+
+    s = sub.add_parser('serve', help='serve the dashboard')
+    s.add_argument('--port', type=int, default=30100)
+    s.add_argument('--host', default='0.0.0.0')
+    s.set_defaults(fn=cmd_serve)
 
     s = sub.add_parser('fence', help='hold the stack still for a moment')
     s.add_argument('--hold', type=int, default=0)
