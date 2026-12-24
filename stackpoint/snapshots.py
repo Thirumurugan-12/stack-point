@@ -128,6 +128,17 @@ def fork(cluster, stack, snapshot, name=None, progress=None):
     name = name or 'fork-%s' % time.strftime('%H%M%S', time.gmtime())
     prefix = 'spf-%s' % name
 
+    # a fork's machines are named after it, so a second fork of the same name
+    # would quietly leave two stacks behind and every later read would pick
+    # whichever the API listed first
+    for m in cluster.c.machine.list():
+        if (m.name or '').startswith(prefix + '-'):
+            raise RuntimeError('a fork named %r already exists (%s); remove it or pick '
+                               'another name' % (name, m.name))
+    for n in cluster.c.network.list():
+        if n.name == prefix:
+            cluster.c.network.remove(n)
+
     net = cluster.c.network.create(name=prefix)
     say('network %s, so the fork cannot reach the original' % prefix)
     machines = {}
