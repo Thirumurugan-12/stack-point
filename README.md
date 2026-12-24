@@ -113,6 +113,44 @@ Four tests, all against the real cluster, nothing mocked:
 - `memory` — the fork's app carries the barrier's count in memory, so it is a
   copy and not a restart.
 
+## The dashboard
+
+There is a dashboard, and it reads the same code the CLI does: one
+implementation of the fence, the capture and the fork, two front ends.
+
+```console
+$ ./sp serve --port 30100
+Stack Point dashboard on http://0.0.0.0:30100
+```
+
+It is running on the cluster at **http://34.180.37.205:30100**.
+
+What is on it, in the order a judge would look:
+
+1. **The stack right now.** The three members with their phase and address, and
+   the three counters ticking as the write stream runs. The badge underneath
+   says whether they agree at that instant; while units are in flight they do
+   not, which is the whole reason the fence exists.
+2. **Capture**, with the fence shown as it happens: the app stopping work, the
+   drain, the check on Postgres from outside, the three captures in order with
+   their offsets, the release and how long the stack was held. The steps are the
+   CLI's own progress lines, streamed.
+3. **Points**, each with its numbers and a Fork button. A fork appears with the
+   counters it was captured at, and a "Write 5 units" button shows it moving on
+   its own while the original does not.
+4. **The control**, next to it: the same capture with no fence, then its fork,
+   with the window and the rows the copy is missing. That is the argument, on
+   screen: a fenced copy that agrees with itself beside an unfenced one that
+   does not.
+5. **The guarantee**, one sentence, with a link to `CONSISTENCY.md`.
+
+![the dashboard, with the control beside a fenced fork](web/screenshot-control.png)
+
+Nothing on the page is a mock. The counters come from the app, from Postgres
+and from Redis on the cluster; the fork's numbers are read from inside the
+fork's own members, not through its app, because a fork's app can be sitting on
+a socket to the stack it came from.
+
 ## The recording
 
 `demo/stack-point-demo.mp4` is 37 seconds of the real thing: the stack, a
