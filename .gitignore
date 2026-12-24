@@ -1,6 +1,4 @@
 __pycache__/
 *.pyc
-demo/*.mp4
-demo/*.cast
 .sp-token
 .sp-dash-token
