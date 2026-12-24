@@ -113,7 +113,13 @@ function renderForks(forks) {
   });
 }
 
+let NOTE = null;   // a refusal worth keeping on screen for a few seconds
+
 function renderSteps(job) {
+  if (NOTE && Date.now() < NOTE.until) {
+    $('steps').innerHTML = '<li class="bad">' + NOTE.text + '</li>';
+    return;
+  }
   if (!job) return;
   const list = job.steps.map(s => `<li><span class="at">+${s.at} ms</span>${s.text}</li>`).join('');
   const err = job.error ? `<li class="bad">${job.error}</li>` : '';
@@ -155,7 +161,8 @@ function pollJob(id) {
 }
 
 function refused(e) {
-  $('steps').innerHTML = '<li class="bad">refused: ' + String(e.message) + '</li>';
+  NOTE = {text: 'refused: ' + String(e.message), until: Date.now() + 12000};
+  renderSteps(null);
 }
 
 async function capture() {
