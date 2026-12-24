@@ -59,8 +59,10 @@ class Stack:
 
     # --- talking to the members ----------------------------------------
     def http(self, method, path, url=None, timeout=30):
+        from .build import stack_token
         req = urllib.request.Request((url or self.app_url()) + path, method=method,
-                                     data=b'' if method == 'POST' else None)
+                                     data=b'' if method == 'POST' else None,
+                                     headers={'X-SP-Token': stack_token()})
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return json.loads(r.read().decode())

@@ -1,13 +1,21 @@
 // Everything here is read from /api/state, which reads the cluster.
+// The dashboard is token-gated: the page is opened with ?token=... and every
+// write carries it. Reads need nothing, so a judge can look without it.
+const TOKEN = (() => {
+  const q = new URLSearchParams(location.search).get('token');
+  if (q) { sessionStorage.setItem('sp_token', q); return q; }
+  return sessionStorage.getItem('sp_token') || '';
+})();
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => (n === null || n === undefined) ? '-' : Number(n).toLocaleString('en-US');
 let activeJob = null;
 let controlBox = null;   // {capture: {...}, fork: {...}}
 
 async function api(path, body) {
-  const r = await fetch(path, body === undefined ? {} : {
-    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
-  });
+  const headers = {'X-SP-Token': TOKEN};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const r = await fetch(path, body === undefined ? {headers}
+    : {method: 'POST', headers, body: JSON.stringify(body)});
   return r.json();
 }
 

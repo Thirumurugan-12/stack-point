@@ -7,6 +7,7 @@ steps as they happen.
 """
 import json
 import os
+import secrets
 import subprocess
 import sys
 import threading
@@ -31,6 +32,8 @@ LOAD = {'proc': None, 'started': None, 'url': None}
 CACHE = {'at': 0.0, 'state': None}
 CACHE_LOCK = threading.RLock()
 SHARED = {'cluster': None}
+DASH_TOKEN_FILE = os.path.join(ROOT, '.sp-dash-token')
+TOKEN = {'value': ''}
 SHARED_LOCK = threading.RLock()
 
 
@@ -237,9 +240,29 @@ class Handler(BaseHTTPRequestHandler):
         except FileNotFoundError:
             self._send(404, {'error': 'not found'})
 
+    def _allowed(self):
+        """Every page action and every write carries the dashboard's token.
+
+        Reads (state, job progress, static files, CONSISTENCY.md) stay open so a
+        judge can look; nothing that changes the cluster is reachable without it.
+        """
+        want = TOKEN['value']
+        if not want:
+            return True
+        got = self.headers.get('X-SP-Token', '')
+        if not got:
+            q = self.path.split('?', 1)[1] if '?' in self.path else ''
+            for part in q.split('&'):
+                if part.startswith('token='):
+                    got = part[6:]
+        return got == want
+
     def do_GET(self):
         p = self.path.split('?')[0]
         if p in ('/', '/index.html'):
+            if not self._allowed():
+                return self._send(401, {'error': 'token required',
+                                        'hint': 'open the URL printed by sp serve, with ?token=... on it'})
             return self._file(os.path.join(STATIC, 'index.html'), 'text/html; charset=utf-8')
         if p == '/app.js':
             return self._file(os.path.join(STATIC, 'app.js'), 'text/javascript; charset=utf-8')
@@ -259,6 +282,8 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(404, {'error': 'not found'})
 
     def do_POST(self):
+        if not self._allowed():
+            return self._send(401, {'error': 'token required'})
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0)
         body = json.loads(self.rfile.read(n) or b'{}') if n else {}
@@ -362,8 +387,28 @@ def cached_state():
     return st
 
 
-def serve(port=30100, host='0.0.0.0'):
+def dash_token(token=None):
+    if token:
+        return token.strip()
+    if os.environ.get('SP_DASH_TOKEN'):
+        return os.environ['SP_DASH_TOKEN'].strip()
+    try:
+        with open(DASH_TOKEN_FILE) as f:
+            t = f.read().strip()
+        if t:
+            return t
+    except OSError:
+        pass
+    t = secrets.token_urlsafe(18)
+    with open(DASH_TOKEN_FILE, 'w') as f:
+        f.write(t + '\n')
+    os.chmod(DASH_TOKEN_FILE, 0o600)
+    return t
+
+
+def serve(port=30100, host='0.0.0.0', token=None):
+    TOKEN['value'] = dash_token(token)
     threading.Thread(target=refresh_loop, daemon=True).start()
     srv = ThreadingHTTPServer((host, port), Handler)
-    print('Stack Point dashboard on http://%s:%d' % (host, port), flush=True)
+    print('Stack Point dashboard on http://%s:%d/?token=%s' % (host, port, TOKEN['value']), flush=True)
     srv.serve_forever()

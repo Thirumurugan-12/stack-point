@@ -162,7 +162,7 @@ def cmd_forks(args):
 
 def cmd_serve(args):
     from .web import serve
-    serve(port=args.port, host=args.host)
+    serve(port=args.port, host=args.host, token=args.token)
 
 
 def cmd_fence(args):
@@ -230,6 +230,7 @@ def main(argv=None):
     s = sub.add_parser('serve', help='serve the dashboard')
     s.add_argument('--port', type=int, default=30100)
     s.add_argument('--host', default='0.0.0.0')
+    s.add_argument('--token', default=None, help='dashboard token (default: .sp-dash-token, generated once)')
     s.set_defaults(fn=cmd_serve)
 
     s = sub.add_parser('fence', help='hold the stack still for a moment')

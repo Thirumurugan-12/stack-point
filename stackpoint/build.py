@@ -1,5 +1,6 @@
 """Build the stack itself: one template machine, then the members from it."""
 import os
+import secrets
 import time
 
 import virtax
@@ -8,6 +9,28 @@ WORKLOAD = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 FILES = ('setup.sh', 'boot.sh', 'start_pg.sh', 'start_redis.sh', 'start_app.sh', 'as_postgres.sh')
 TEMPLATE_MACHINE = 'sp-build'
 BOOT_DISK = 'sp-boot'
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TOKEN_FILE = os.path.join(ROOT, '.sp-token')
+
+
+def stack_token():
+    """The token every member of the stack, and every fork of it, answers to.
+
+    It lives in a file next to the repo and is written into the template disk,
+    so a fork carries it along with everything else.
+    """
+    try:
+        with open(TOKEN_FILE) as f:
+            t = f.read().strip()
+        if t:
+            return t
+    except OSError:
+        pass
+    t = secrets.token_urlsafe(24)
+    with open(TOKEN_FILE, 'w') as f:
+        f.write(t + '\n')
+    os.chmod(TOKEN_FILE, 0o600)
+    return t
 
 
 def _log(msg):
@@ -48,6 +71,7 @@ def ensure_template(cluster, stack, rebuild=False):
     for f in FILES:
         cluster.put(m, '/opt/stackpoint/' + f, open(os.path.join(WORKLOAD, f), 'rb').read())
     cluster.put(m, '/opt/stackpoint/app.py', open(os.path.join(WORKLOAD, 'app.py'), 'rb').read(), mode=0o644)
+    cluster.put(m, '/opt/stackpoint/token', (stack_token() + '\n').encode(), mode=0o600)
     _log('installing Postgres, Redis and the app inside it (a minute or two)')
     out, code = cluster.run(m, ['/opt/stackpoint/setup.sh'], timeout=900)
     if code != 0:

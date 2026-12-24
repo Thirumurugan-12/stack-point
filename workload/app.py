@@ -35,6 +35,21 @@ REDIS_HOST = os.environ.get('REDIS_HOST', 'redis')
 REDIS_PORT = int(os.environ.get('REDIS_PORT', '6379'))
 PORT = int(os.environ.get('PORT', '8080'))
 PG_MAX = int(os.environ.get('PG_MAX', '8'))
+TOKEN_FILE = '/opt/stackpoint/token'
+
+
+def _token():
+    t = os.environ.get('SP_TOKEN')
+    if t:
+        return t.strip()
+    try:
+        with open(TOKEN_FILE) as f:
+            return f.read().strip()
+    except OSError:
+        return ''
+
+
+TOKEN = _token()
 
 lock = threading.Lock()
 acked = 0
@@ -198,6 +213,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         global fenced
+        # the app's port is on the public internet, so every write carries the
+        # stack's token; reads (/health, /stats) stay open
+        if TOKEN and self.headers.get('X-SP-Token', '') != TOKEN:
+            return self._send(403, {'error': 'token required'})
         if self.path.startswith('/work'):
             n = 1
             if 'n=' in self.path:
