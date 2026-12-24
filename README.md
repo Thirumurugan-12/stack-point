@@ -20,10 +20,10 @@ notice.
 
 What that costs is small and it is visible. While the fence is closed the app
 refuses writes: a request that arrives in those few hundred milliseconds gets a
-`503` and is counted, not queued. On this cluster 465 writes have been refused
-that way, the fence has held the stack for 0.56 s to 1.04 s in the runs recorded
-here (3.18 s in one that waited for each point before starting the next), and
-reads keep working throughout.
+`503` and is counted, not queued. Across the runs recorded in this repo 465
+writes were refused that way, the fence held the stack for 0.56 s to 1.04 s
+(3.18 s in one that waited for each point before starting the next), and reads
+keep working throughout. The live counter is on the dashboard.
 
 ## The problem it solves
 
