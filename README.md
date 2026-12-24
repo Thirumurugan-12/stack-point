@@ -18,6 +18,13 @@ Redis resume mid-flight, and the three of them find each other on a network of
 their own. Nothing restarts, nothing replays, and the stack it came from does not
 notice.
 
+What that costs is small and it is visible. While the fence is closed the app
+refuses writes: a request that arrives in those few hundred milliseconds gets a
+`503` and is counted, not queued. On this cluster 465 writes have been refused
+that way, the fence has held the stack for 0.56 s to 1.04 s in the runs recorded
+here (3.18 s in one that waited for each point before starting the next), and
+reads keep working throughout.
+
 ## The problem it solves
 
 virtax can take a point of **one** machine: memory, devices and disks frozen at
@@ -64,6 +71,51 @@ not buy is in `CONSISTENCY.md`, which is worth reading before believing any of
 this: no single instant, no undoing of effects that already left the stack, and
 nothing for writers that do not take part in the fence.
 
+## Why a fence, and not a pause
+
+The other way to take a point of a running stack is to pause every machine where
+it stands, capture the paused machines, then resume. It is a real answer, and
+another entry in this hackathon takes it, so it was measured here rather than
+argued about: `tools/pause_vs_fence.py` runs both on the same stack, under the
+same write stream, forks each result, and asks the copy what it holds.
+
+|  | pause and capture | fence and capture |
+|---|---|---|
+| what it does | pause app, Redis, Postgres in turn, capture each where it stands, resume | close the fence, drain, check Postgres from outside, capture, release |
+| spread between the three machines | 51.3 ms | not applicable |
+| drained before the capture | nothing is drained | 9.47 ms, 0 units in flight |
+| checked before the capture | nothing | 0 open transactions, and the three counters agree |
+| the capture took | 468 ms | 768 ms |
+| the copy holds | 614,607 / 614,607 / 614,607 | 619,230 / 619,230 / 619,230 |
+| the copy agrees with itself | yes | yes |
+
+So pausing can produce a consistent copy, and in that run it did. The honest
+difference is not "a pause is always torn". It is four things:
+
+- **A pause is consistent only if it stops the writer first.** The app is the
+  only thing that writes, so freezing it stops every write at that instant, and
+  Postgres and Redis are left holding what the app already did. Freeze Postgres
+  first, or have a writer that is not paused, and the same method tears. The
+  fence does not depend on that: it drains, then checks.
+- **A pause cannot check anything.** The fence waits for in-flight work to
+  finish, reads Postgres from outside the app for open transactions, and refuses
+  the capture unless the three counters agree. A pause captures first and finds
+  out afterwards, from a fork.
+- **A pause stops the stack answering, reads included,** for as long as the
+  capture takes. The fence keeps Postgres and Redis up and answers refused writes
+  with a counted `503`.
+- **A paused app is frozen mid-request.** A client that was waiting keeps waiting
+  until the stack resumes. Under the fence nothing is in flight when the capture
+  happens, so no client is left holding a request across it.
+
+`tools/pause_repeat.py` runs the paused capture again and again and asks each
+copy what it holds. Six runs of it on this cluster, with the write stream going,
+came back consistent every time: copies of 623,820, 626,988, 630,175, 633,355,
+636,511 and 636,513 units, pause spreads of 51.3 ms to 75.0 ms, captures of
+469 ms to 532 ms. So the difference above is not about how often a pause tears at
+this write rate. It is about what each method can promise before it captures,
+and what it costs the stack while it does.
+
 ## Try it
 
 The cluster is a single virtax node on one GCP VM. `vx` and the Python SDK talk
@@ -82,6 +134,17 @@ $ ./sp fork before-migration --name try    # fork it, print the URL
 $ curl http://34.180.37.205:31417/stats    # the fork's own counters
 $ ./sp rm try                              # and remove it
 ```
+
+To see the problem this fixes, from a clean clone:
+
+```console
+$ ./reproduce.sh
+```
+
+It builds the stack if it is not there, runs a write stream, takes the capture
+the virtax docs describe (no fence, Postgres first, waiting for each point),
+forks it, and prints how many writes the app had acknowledged that the copy does
+not have.
 
 `./sp up` builds everything from one template machine: Postgres, Redis and the
 demo app installed once, captured into a template point, then the three members
@@ -195,7 +258,10 @@ tools/probe2.py       how far apart three freezes really are
 tools/load.py         a steady write stream
 tools/probe3.py       how far apart three freezes really are
 tools/cleanup.py      put the cluster back to just the stack
+tools/pause_vs_fence.py  pause-and-capture against fence-and-capture, measured
+tools/pause_repeat.py  how often a paused capture comes back torn
 tools/render_cast.py  draw a recorded session as an mp4
+reproduce.sh          reproduce the naive loss from a clean clone
 demo/                 the recorded demo and the script that produced it
 CONSISTENCY.md        what is guaranteed, what is not, and the numbers
 ```

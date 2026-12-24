@@ -55,7 +55,8 @@ def cmd_capture(args):
     order = args.order.split(',') if args.order else None
     rec = snapshots.capture(cluster, stack, name=args.name, fenced=not args.no_fence,
                             order=order, note=args.note or '', step=args.step,
-                            progress=_progress if args.progress else None)
+                            progress=_progress if args.progress else None,
+                            pause=args.pause)
     _json(rec)
 
 
@@ -194,6 +195,9 @@ def main(argv=None):
     s.add_argument('--name')
     s.add_argument('--note', default='')
     s.add_argument('--no-fence', action='store_true', help='capture without stopping the stack first')
+    s.add_argument('--pause', action='store_true',
+                   help='pause every member in turn, capture it paused, then resume: the '
+                        'other answer to the same problem, measured for comparison')
     s.add_argument('--order', help='comma-separated roles, overrides stack.toml')
     s.add_argument('--progress', action='store_true', help='write the steps to stderr as they happen')
     s.add_argument('--step', action='store_true',

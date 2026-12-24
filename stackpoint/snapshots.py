@@ -21,11 +21,18 @@ def _label_values(record):
     return out
 
 
-def capture(cluster, stack, name=None, fenced=True, order=None, note='', step=False, progress=None):
+def capture(cluster, stack, name=None, fenced=True, order=None, note='', step=False, progress=None,
+            pause=False):
     """Capture every member of the stack into one point set.
 
     fenced=True is Stack Point. fenced=False is the naive capture, kept so the
     tests can show what it does: it is the thing this project exists to fix.
+
+    pause=True is the third answer, the one the other projects in this field
+    use: pause every machine where it stands, capture the paused machines, then
+    resume. It is measured here so the README can say what it costs, not to
+    claim it is wrong: a pause freezes the workload exactly as it is, which is
+    the point and the problem.
     """
     order = order or stack.order()
     snap = name or 'snap-%s' % time.strftime('%H%M%S', time.gmtime())
@@ -36,10 +43,22 @@ def capture(cluster, stack, name=None, fenced=True, order=None, note='', step=Fa
             progress(text)
 
     facts = {}
-    fence = Fence(stack) if fenced else None
+    # --pause is its own answer: there is no fence to open or close
+    fence = Fence(stack) if (fenced and not pause) else None
     points, starts, ends = {}, {}, {}
+    paused_at = {}
     t_all = time.time()
     try:
+        if pause:
+            say('no fence: pause each member in turn and capture it where it stands')
+            for role in order:
+                t0 = time.time()
+                cluster.c.machine.pause(stack.machine(role), wait=True)
+                paused_at[role] = t0
+                say('paused %s at +%d ms' % (role, (t0 - t_all) * 1000))
+            facts = {'acked': None, 'pg_count': None, 'redis_count': None, 'open_tx': None}
+            say('paused %d machines over %d ms; the counters can only be read from a copy now'
+                % (len(paused_at), (max(paused_at.values()) - min(paused_at.values())) * 1000))
         if fence is not None:
             say('fence: the app stops admitting work')
             facts = fence.open()
@@ -49,7 +68,7 @@ def capture(cluster, stack, name=None, fenced=True, order=None, note='', step=Fa
                 % (facts.get('acked'), facts.get('pg_count'), facts.get('redis_count')))
             if not facts['consistent']:
                 raise RuntimeError('the stack was not quiescent when the fence closed: %s' % facts)
-        else:
+        elif not pause:
             say('no fence: the stack keeps writing while it is captured')
             facts = {'acked': stack.stats().get('acked'), 'pg_count': stack.pg_count(),
                      'redis_count': stack.redis_get('units'),
@@ -73,6 +92,11 @@ def capture(cluster, stack, name=None, fenced=True, order=None, note='', step=Fa
                 ends[role] = time.time()
                 say('%s point ready at +%d ms' % (role, (ends[role] - t_all) * 1000))
     finally:
+        for role in list(paused_at):
+            try:
+                cluster.c.machine.resume(stack.machine(role), wait=True)
+            except Exception as e:
+                say('could not resume %s: %r' % (role, e))
         # the stack must never be left fenced, whatever happened above
         if fence is not None:
             fence.close()
@@ -81,8 +105,12 @@ def capture(cluster, stack, name=None, fenced=True, order=None, note='', step=Fa
 
     skew_ms = round((max(starts.values()) - min(starts.values())) * 1000, 1)
     window_ms = round((max(ends.values()) - min(starts.values())) * 1000, 1)
+    pause_spread_ms = (round((max(paused_at.values()) - min(paused_at.values())) * 1000, 1)
+                       if paused_at else None)
     record = {
-        'snapshot': snap_id, 'stack': stack.name, 'mode': 'fenced' if fenced else 'naive',
+        'snapshot': snap_id, 'stack': stack.name,
+        'mode': 'pause' if pause else ('fenced' if fenced else 'naive'),
+        'pause_spread_ms': pause_spread_ms,
         'order': ','.join(order), 'consistent_at_fence': facts.get('consistent', None),
         'acked': facts.get('acked'), 'pg_count': facts.get('pg_count'),
         'redis_count': facts.get('redis_count'), 'open_tx': facts.get('open_tx'),

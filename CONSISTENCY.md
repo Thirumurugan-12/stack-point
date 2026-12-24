@@ -85,6 +85,44 @@ then only be *behind* the source of truth, never ahead of it. A fork that thinks
 it wrote a row Postgres does not have is data loss; a fork whose cache is behind
 its database is a cache miss.
 
+## Pause and capture, the other answer
+
+There is a second way to take a point of a running stack: pause every machine
+where it stands, capture the paused machines, then resume. It is what another
+entry in this hackathon does, and it was measured here against the fence on the
+same stack under the same write stream (`tools/pause_vs_fence.py`):
+
+| | pause and capture | fence and capture |
+| --- | --- | --- |
+| spread between the three machines | 51.3 ms | not applicable |
+| drained before the capture | nothing | 9.47 ms, 0 units in flight |
+| checked before the capture | nothing | 0 open transactions, counters agree |
+| the capture took | 468 ms | 768 ms |
+| the copy holds (acked / Postgres / Redis) | 614,607 / 614,607 / 614,607 | 619,230 / 619,230 / 619,230 |
+
+Both copies agreed with themselves in that run. So this document does not claim
+a paused capture is torn. It claims something narrower, and it is the reason the
+fence exists:
+
+- A pause is consistent only while it stops the writer first. The app is the only
+  writer here, so freezing it stops every write at that instant. With a second
+  writer, or with Postgres paused before the app, the same method tears.
+- A pause checks nothing. Nothing drains, nothing is read from outside the app,
+  and the copy is examined only after it exists. The fence refuses the capture
+  unless the drain is empty, Postgres has no open transaction, and the three
+  counters agree.
+- A pause stops the whole stack, reads included, for the length of the capture.
+  The fence keeps Postgres and Redis answering and refuses writes with a counted
+  `503`.
+- A paused app is frozen mid-request, so a waiting client waits until the resume.
+  Under the fence nothing is in flight when the capture happens.
+
+Six runs on this cluster, with the write stream going, came back consistent every time:
+copies of 623,820, 626,988, 630,175, 633,355, 636,511 and 636,513 units, pause spreads
+of 51.3 ms to 75.0 ms, captures of 469 ms to 532 ms. That is the honest state of it: at
+this write rate a paused capture did not tear in six tries, and it still cannot say
+beforehand that it will not, which is what the fence does.
+
 ## The guarantee
 
 **G1 — the point set is the workload's boundary.** For a capture taken with the
