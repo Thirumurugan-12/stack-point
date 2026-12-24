@@ -36,8 +36,9 @@ $ sp fork before-migration --name try-the-migration
 three machines up and answering in 511 ms at http://34.180.37.205:31296
 ```
 
-A 37-second recording of the whole thing, recorded on the cluster and not
-rehearsed: `demo/stack-point-demo.mp4`.
+A narrated 2 minute 54 second recording of the whole thing, recorded on the
+cluster and not rehearsed: `demo/stack-point-demo-voiced.mp4`. The 41-second
+silent clip is `demo/stack-point-demo.mp4`.
 
 ### The control that makes it mean something
 

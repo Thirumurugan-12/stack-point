@@ -172,11 +172,13 @@ a socket to the stack it came from.
 
 ## The recording
 
-`demo/stack-point-demo.mp4` is 37 seconds of the real thing: the stack, a
-capture, the fork, five writes that land only in the fork, then the control
-losing eight acknowledged rows. `demo/demo.cast` is the terminal session it was
-made from (`asciinema play demo/demo.cast`), and `tools/render_cast.py` is what
-draws it, so no frame in the video is invented.
+`demo/stack-point-demo-voiced.mp4` is the narrated walkthrough, 2 minutes 54
+seconds: the stack, a capture, the fork, five writes that land only in the fork,
+then the control losing acknowledged rows.
+
+`demo/stack-point-demo.mp4` is the 41-second silent clip. `demo/demo.cast` is
+the terminal session that clip was made from (`asciinema play demo/demo.cast`),
+and `tools/render_cast.py` is what draws it, so no frame in it is invented.
 
 ## Layout
 
