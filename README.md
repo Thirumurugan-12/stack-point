@@ -120,10 +120,21 @@ implementation of the fence, the capture and the fork, two front ends.
 
 ```console
 $ ./sp serve --port 30100
-Stack Point dashboard on http://0.0.0.0:30100
+Stack Point dashboard on http://0.0.0.0:30100/?token=...
 ```
 
-It is running on the cluster at **http://34.180.37.205:30100**.
+The dashboard's port is on the public internet, so the page and every button
+need the token `sp serve` prints; it is generated once and kept in
+`.sp-dash-token` next to the repo, so a restart keeps the same URL. Reads
+(`/api/state`, job progress, `CONSISTENCY.md`) stay open, which is why a link
+without the token shows nothing but a 401. The members' own ports carry the same
+idea: every write to a member's app needs the stack token, which lives in
+`.sp-token`, is written into the template disk so forks inherit it, and is sent
+by the CLI, the dashboard and the load generator. Reads (`/stats`, `/health`)
+stay open.
+
+It is running on the cluster at **http://34.180.37.205:30100/?token=...**, with
+the token handed to whoever is meant to use it.
 
 What is on it, in the order a judge would look:
 
