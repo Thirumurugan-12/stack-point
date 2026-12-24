@@ -16,7 +16,13 @@ async function api(path, body) {
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const r = await fetch(path, body === undefined ? {headers}
     : {method: 'POST', headers, body: JSON.stringify(body)});
-  return r.json();
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok && data && data.error) {
+    // the dashboard is read-only from outside the VM; say so plainly instead of
+    // leaving a dead button and an empty steps panel
+    throw new Error(data.hint ? data.error + ' - ' + data.hint : data.error);
+  }
+  return data;
 }
 
 function renderMembers(members) {
@@ -103,7 +109,7 @@ function renderForks(forks) {
       `inside the copy: ${fmt(out.pg_count)} rows in its Postgres, ${fmt(out.redis_count)} in its Redis`;
   });
   document.querySelectorAll('[data-rm-fork]').forEach(b => b.onclick = async () => {
-    await api('/api/rm', {target: b.dataset.rmFork}); refresh();
+    try { await api('/api/rm', {target: b.dataset.rmFork}); refresh(); } catch (e) { refused(e); }
   });
 }
 
@@ -148,15 +154,31 @@ function pollJob(id) {
   });
 }
 
+function refused(e) {
+  $('steps').innerHTML = '<li class="bad">refused: ' + String(e.message) + '</li>';
+}
+
 async function capture() {
   $('capture').disabled = true; $('control').disabled = true;
-  const {job} = await api('/api/capture', {fenced: true});
-  await pollJob(job);
+  try {
+    const {job} = await api('/api/capture', {fenced: true});
+    await pollJob(job);
+  } catch (e) {
+    refused(e);
+    $('capture').disabled = false; $('control').disabled = false;
+  }
 }
 
 async function control() {
   $('capture').disabled = true; $('control').disabled = true;
-  const {job} = await api('/api/capture', {fenced: false, order: 'pg,redis,app'});
+  let job;
+  try {
+    ({job} = await api('/api/capture', {fenced: false, order: 'pg,redis,app'}));
+  } catch (e) {
+    refused(e);
+    $('capture').disabled = false; $('control').disabled = false;
+    return;
+  }
   const done = await pollJob(job);
   if (!done.result || !done.result.snapshot) {
     $('capture').disabled = false; $('control').disabled = false; return;
