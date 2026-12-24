@@ -120,21 +120,29 @@ implementation of the fence, the capture and the fork, two front ends.
 
 ```console
 $ ./sp serve --port 30100
-Stack Point dashboard on http://0.0.0.0:30100/?token=...
+Stack Point dashboard on http://127.0.0.1:30100 (mutations: loopback, or internal + token)
 ```
 
-The dashboard's port is on the public internet, so the page and every button
-need the token `sp serve` prints; it is generated once and kept in
-`.sp-dash-token` next to the repo, so a restart keeps the same URL. Reads
-(`/api/state`, job progress, `CONSISTENCY.md`) stay open, which is why a link
-without the token shows nothing but a 401. The members' own ports carry the same
-idea: every write to a member's app needs the stack token, which lives in
-`.sp-token`, is written into the template disk so forks inherit it, and is sent
-by the CLI, the dashboard and the load generator. Reads (`/stats`, `/health`)
-stay open.
+The dashboard's port is on the public internet, so the page is read-only there:
+anyone can look at the numbers, and a request that tries to capture, fork, write
+or remove is refused, whatever it carries. Anything arriving on loopback came
+through an ssh tunnel, which means someone with an account on the box, and is
+allowed. Anything from the VM's own internal network needs the token as well,
+which lives in `.sp-dash-token` and never leaves the machine.
 
-It is running on the cluster at **http://34.180.37.205:30100/?token=...**, with
-the token handed to whoever is meant to use it.
+To use the buttons from a laptop:
+
+```console
+$ ssh -N -L 8080:127.0.0.1:30100 <you>@34.180.37.205
+```
+
+then open **http://127.0.0.1:8080/** and leave the tunnel up while you use the
+page. The public URL stays readable for judges.
+
+The members carry the same idea one step further: every write to a member's app
+needs the stack token, which lives in `.sp-token`, is written into the template
+disk so forks inherit it, and is sent by the CLI, the dashboard and the load
+generator. Reads (`/stats`, `/health`) stay open.
 
 What is on it, in the order a judge would look:
 

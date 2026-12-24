@@ -5,6 +5,7 @@ members' state from the API, the counters from the app, Postgres and Redis. The
 capture and fork buttons run the same functions `sp` runs, and stream back the
 steps as they happen.
 """
+import ipaddress
 import json
 import os
 import secrets
@@ -240,15 +241,10 @@ class Handler(BaseHTTPRequestHandler):
         except FileNotFoundError:
             self._send(404, {'error': 'not found'})
 
-    def _allowed(self):
-        """Every page action and every write carries the dashboard's token.
-
-        Reads (state, job progress, static files, CONSISTENCY.md) stay open so a
-        judge can look; nothing that changes the cluster is reachable without it.
-        """
+    def _token_ok(self):
         want = TOKEN['value']
         if not want:
-            return True
+            return False
         got = self.headers.get('X-SP-Token', '')
         if not got:
             q = self.path.split('?', 1)[1] if '?' in self.path else ''
@@ -257,12 +253,38 @@ class Handler(BaseHTTPRequestHandler):
                     got = part[6:]
         return got == want
 
+    def _source(self):
+        ip = (self.client_address or ('',))[0]
+        try:
+            return ipaddress.ip_address(ip)
+        except ValueError:
+            return None
+
+    def _from_loopback(self):
+        ip = self._source()
+        return bool(ip and ip.is_loopback)
+
+    def _from_internal(self):
+        ip = self._source()
+        return bool(ip and (ip.is_private or ip.is_link_local))
+
+    def _may_mutate(self):
+        """Who may change the cluster.
+
+        The dashboard's port is on the public internet, so the page itself is
+        read-only there: a request that comes over the network is refused,
+        whatever it carries. Anything arriving on loopback came through an ssh
+        tunnel, which means someone with an account on the box, and is allowed.
+        Anything arriving from the VM's own internal network needs the token as
+        well, which never leaves the machine.
+        """
+        if self._from_loopback():
+            return True
+        return self._from_internal() and self._token_ok()
+
     def do_GET(self):
         p = self.path.split('?')[0]
         if p in ('/', '/index.html'):
-            if not self._allowed():
-                return self._send(401, {'error': 'token required',
-                                        'hint': 'open the URL printed by sp serve, with ?token=... on it'})
             return self._file(os.path.join(STATIC, 'index.html'), 'text/html; charset=utf-8')
         if p == '/app.js':
             return self._file(os.path.join(STATIC, 'app.js'), 'text/javascript; charset=utf-8')
@@ -282,8 +304,9 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(404, {'error': 'not found'})
 
     def do_POST(self):
-        if not self._allowed():
-            return self._send(401, {'error': 'token required'})
+        if not self._may_mutate():
+            return self._send(403, {'error': 'the dashboard is read-only from outside the VM',
+                                    'hint': 'open an ssh tunnel to 127.0.0.1:30100 to use the buttons'})
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0)
         body = json.loads(self.rfile.read(n) or b'{}') if n else {}
@@ -410,5 +433,6 @@ def serve(port=30100, host='0.0.0.0', token=None):
     TOKEN['value'] = dash_token(token)
     threading.Thread(target=refresh_loop, daemon=True).start()
     srv = ThreadingHTTPServer((host, port), Handler)
-    print('Stack Point dashboard on http://%s:%d/?token=%s' % (host, port, TOKEN['value']), flush=True)
+    print('Stack Point dashboard on http://127.0.0.1:%d (mutations: loopback, or internal + token in %s)'
+          % (port, DASH_TOKEN_FILE), flush=True)
     srv.serve_forever()
