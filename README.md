@@ -174,7 +174,9 @@ a socket to the stack it came from.
 
 `demo/stack-point-demo-voiced.mp4` is the narrated walkthrough, 2 minutes 54
 seconds: the stack, a capture, the fork, five writes that land only in the fork,
-then the control losing acknowledged rows.
+then the control losing acknowledged rows. It plays in the browser at
+**https://thirumurugan-12.github.io/stack-point/**, because GitHub will not play
+a file this size on the file's own page.
 
 `demo/stack-point-demo.mp4` is the 41-second silent clip. `demo/demo.cast` is
 the terminal session that clip was made from (`asciinema play demo/demo.cast`),
